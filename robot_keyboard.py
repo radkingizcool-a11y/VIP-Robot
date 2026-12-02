@@ -1,32 +1,15 @@
-import socket
-import time
 import pygame
+from robot_link import RobotLink
 
-ARDUINO_IP = "192.168.4.1"
-CMD_PORT = 5001
-TELEM_PORT = 5002
+SPEED = 180
+TURN = 150
 
-# UDP sockets
-cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-telem_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-telem_sock.bind(("", TELEM_PORT))
-telem_sock.settimeout(0.05)
+robot = RobotLink()
+robot.connect()  # waits until the robot answers before opening the window
 
-
-def send_command(left, right):
-    msg = f"MOTOR,{int(left)},{int(right)}"
-    cmd_sock.sendto(msg.encode(), (ARDUINO_IP, CMD_PORT))
-
-
-def send_stop():
-    cmd_sock.sendto(b"STOP", (ARDUINO_IP, CMD_PORT))
-
-
-# ---------------- PYGAME INIT ----------------
 pygame.init()
 screen = pygame.display.set_mode((300, 200))  # required to capture input
 pygame.display.set_caption("Robot Control")
-
 clock = pygame.time.Clock()
 
 print("Robot keyboard control (pygame)")
@@ -35,20 +18,21 @@ print("  A = turn left  D = turn right")
 print("  ESC = quit")
 print()
 
-SPEED = 180
-TURN = 150
-
 running = True
 
 try:
     while running:
-        pygame.event.pump()
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
         keys = pygame.key.get_pressed()
+        if keys[pygame.K_ESCAPE]:
+            running = False
 
         left = 0
         right = 0
 
-        # movement logic
         if keys[pygame.K_w]:
             left, right = SPEED, SPEED
         elif keys[pygame.K_s]:
@@ -62,40 +46,20 @@ try:
             left += TURN
             right -= TURN
 
-        send_command(left, right)
+        robot.drive(left, right)
 
-        # handle quit
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
+        # Non-blocking: never slows down the control loop.
+        l, r = robot.read_telemetry()
+        if l is not None:
+            print(
+                f"L: {left:+4d} R: {right:+4d} | "
+                f"Ticks L: {l:+6d} R: {r:+6d}",
+                end="\r",
+            )
 
-        if keys[pygame.K_ESCAPE]:
-            running = False
-
-        # telemetry receive
-        try:
-            data, _ = telem_sock.recvfrom(128)
-            parts = data.decode().strip().split(",")
-
-            if parts[0] == "ENC" and len(parts) == 3:
-                l, r = int(parts[1]), int(parts[2])
-                print(
-                    f"Keys: W:{keys[pygame.K_w]} A:{keys[pygame.K_a]} "
-                    f"S:{keys[pygame.K_s]} D:{keys[pygame.K_d]} | "
-                    f"L: {left:+4d} R: {right:+4d} | "
-                    f"Ticks L: {l:+6d} R: {r:+6d}",
-                    end="\r",
-                )
-
-        except socket.timeout:
-            pass
-
-        time.sleep(0.03)
-        clock.tick(60)
+        clock.tick(30)  # ~33 ms per loop; don't flood the Arduino
 
 finally:
-    send_stop()
-    cmd_sock.close()
-    telem_sock.close()
+    robot.close()  # sends STOP
     pygame.quit()
     print("\nStopped.")

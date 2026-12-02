@@ -5,11 +5,14 @@
 #include <stdlib.h>
 #include "wifi_helper.h"
 
-// Replace this with your laptop's IPv4 address from ipconfig.
-const char* LAPTOP_IP = "192.168.4.2";
+// No laptop IP needed: the robot sends telemetry back to whichever
+// computer sent it the most recent packet.
 
 const int CMD_PORT = 5001;
 const int TELEM_PORT = 5002;
+
+// Set to true to print every packet to Serial Monitor (slows the loop).
+const bool DEBUG_SERIAL = false;
 
 // Motor pins
 #define LEFT_IN1_PIN  4
@@ -30,6 +33,10 @@ volatile long ticksRight = 0;
 
 WiFiUDP udp;
 char packetBuffer[64];
+
+// Address of the laptop, learned from the packets it sends.
+IPAddress laptopIP;
+bool haveLaptop = false;
 
 unsigned long lastCmdTime = 0;
 const unsigned long CMD_TIMEOUT_MS = 500;
@@ -71,7 +78,20 @@ void stopMotors() {
   digitalWrite(RIGHT_IN2_PIN, LOW);
 }
 
+// Answer a PING straight back to the sender, so Python knows the
+// robot is reachable before it starts driving.
+void sendPong() {
+  udp.beginPacket(udp.remoteIP(), udp.remotePort());
+  udp.write((const uint8_t*)"PONG", 4);
+  udp.endPacket();
+}
+
 void parseCommand(char* packet) {
+  if (strncmp(packet, "PING", 4) == 0) {
+    sendPong();
+    return;
+  }
+
   if (strncmp(packet, "STOP", 4) == 0) {
     stopMotors();
     lastCmdTime = millis();
@@ -90,15 +110,19 @@ void parseCommand(char* packet) {
       setMotors(leftSpeed, rightSpeed);
       lastCmdTime = millis();
 
-      Serial.print("Motor command: ");
-      Serial.print(leftSpeed);
-      Serial.print(", ");
-      Serial.println(rightSpeed);
+      if (DEBUG_SERIAL) {
+        Serial.print("Motor command: ");
+        Serial.print(leftSpeed);
+        Serial.print(", ");
+        Serial.println(rightSpeed);
+      }
     }
   }
 }
 
 void sendTelemetry() {
+  if (!haveLaptop) return;  // nobody has talked to us yet
+
   char buf[64];
 
   noInterrupts();
@@ -108,14 +132,15 @@ void sendTelemetry() {
 
   snprintf(buf, sizeof(buf), "ENC,%ld,%ld", l, r);
 
-  udp.beginPacket(LAPTOP_IP, TELEM_PORT);
+  udp.beginPacket(laptopIP, TELEM_PORT);
   udp.write((uint8_t*)buf, strlen(buf));
   udp.endPacket();
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(2000);
+  // Wait briefly for Serial Monitor, but don't block when on battery.
+  while (!Serial && millis() < 1000) {}
 
   Serial.println("Arduino UNO R4 WiFi UDP Robot Controller");
 
@@ -146,23 +171,26 @@ void setup() {
   udp.begin(CMD_PORT);
   lastCmdTime = millis();
 
-  Serial.println("Ready.");
+  Serial.println("Ready. Join the robot WiFi, then run the Python script.");
 }
 
 void loop() {
-  int packetSize = udp.parsePacket();
+  // Read EVERY waiting packet, not just one. Otherwise commands queue up
+  // and the robot reacts to old commands (feels laggy).
+  while (udp.parsePacket() > 0) {
+    laptopIP = udp.remoteIP();
+    haveLaptop = true;
 
-  if (packetSize > 0) {
     int len = udp.read(packetBuffer, sizeof(packetBuffer) - 1);
+    if (len <= 0) continue;
+    packetBuffer[len] = '\0';
 
-    if (len > 0) {
-      packetBuffer[len] = '\0';
-
+    if (DEBUG_SERIAL) {
       Serial.print("Received UDP packet: ");
       Serial.println(packetBuffer);
-
-      parseCommand(packetBuffer);
     }
+
+    parseCommand(packetBuffer);
   }
 
   // Stop the robot if commands stop arriving.
