@@ -9,12 +9,13 @@ import requests
 # CONFIGURATION
 # ============================================================
 
-# Arduino IP from the Arduino Serial Monitor
-ARDUINO_IP = "192.168.4.1"
+# Robot on the phone hotspot: its IP is found automatically.
+from robot_link import find_robot_ip
+ARDUINO_IP = find_robot_ip()
 CMD_PORT = 5001
 
 # iPhone SimpleIPCamera stream URL from Exercise B
-PHONE_URL = "http://192.168.12.129:8080/stream.mjpg"
+PHONE_URL = "http://172.20.10.1:8080/stream.mjpg"  # phone camera URL; on an iPhone hotspot the phone is usually 172.20.10.1
 
 # Motor speeds (PWM: 0-255)
 # Start slowly for safer testing.

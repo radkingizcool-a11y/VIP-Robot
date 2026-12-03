@@ -5,10 +5,11 @@ import requests
 import socket
 
 # Phone camera stream
-STREAM_URL = "http://192.168.12.129:8080/stream.mjpg"
+STREAM_URL = "http://172.20.10.1:8080/stream.mjpg"  # phone camera URL; on an iPhone hotspot the phone is usually 172.20.10.1
 
-# Arduino wireless connection
-ARDUINO_IP = "192.168.4.1"
+# Robot on the phone hotspot: its IP is found automatically.
+from robot_link import find_robot_ip
+ARDUINO_IP = find_robot_ip()
 ARDUINO_PORT = 5001
 
 # Red color detection settings (HSV)
